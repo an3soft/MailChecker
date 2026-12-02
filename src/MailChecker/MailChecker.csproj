@@ -33,4 +33,8 @@
     <None Update="appsettings.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="MailChecker.Tests" />
+  </ItemGroup>
+
 </Project>

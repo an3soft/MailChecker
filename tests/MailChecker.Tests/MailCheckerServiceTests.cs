@@ -203,7 +203,7 @@ public class MailCheckerServiceTests
             // Состояние от «вчера» с тем же UID: письмо должно снова попасть в уведомления.
             await File.WriteAllTextAsync(
                 statePath,
-                """{"Date":"2000-01-01","UidValidity":40,"SeenUids":[1]}""",
+                """{"Folders":[{"Name":"INBOX","Date":"2000-01-01","UidValidity":40,"SeenUids":[1]}]}""",
                 CancellationToken.None);
 
             await using var imap = new FakeImapServer(
@@ -236,7 +236,7 @@ public class MailCheckerServiceTests
             var today = DateTime.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
             await File.WriteAllTextAsync(
                 statePath,
-                $$"""{"Date":"{{today}}","UidValidity":1,"SeenUids":[5]}""",
+                $$"""{"Folders":[{"Name":"INBOX","Date":"{{today}}","UidValidity":1,"SeenUids":[5]}]}""",
                 CancellationToken.None);
 
             // UIDVALIDITY сменился (2 вместо 1) — письмо с UID 5 считается новым.

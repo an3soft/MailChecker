@@ -45,8 +45,22 @@ public static class MailCheckerServiceCollectionExtensions
                 options => options.Imap.Port is > 0 and <= 65535,
                 "Значение настройки MailChecker:Imap:Port должно быть в диапазоне 1..65535.")
             .Validate(
-                options => !string.IsNullOrWhiteSpace(options.Imap.Username),
-                "Значение настройки MailChecker:Imap:Username обязательно.")
+                options => !options.Imap.UseTlsChannelBinding || options.Imap.UseSsl,
+                "Привязка к каналу TLS (MailChecker:Imap:UseTlsChannelBinding) " +
+                "требует MailChecker:Imap:UseSsl = true.")
+            .Validate(
+                options => Enum.IsDefined(options.Imap.Authentication),
+                "Значение настройки MailChecker:Imap:Authentication должно быть одним из: " +
+                "Password, Ntlm, Gssapi.")
+            .Validate(
+                options => options.Imap.Authentication != ImapAuthenticationMethod.Password
+                    || !string.IsNullOrWhiteSpace(options.Imap.Username),
+                "Значение настройки MailChecker:Imap:Username обязательно, " +
+                "если MailChecker:Imap:Authentication = Password.")
+            .Validate(
+                options => ImapServerCertificateValidator.HasTrustedRootFile(options.Imap),
+                "Для режима MailChecker:Imap:CertificateTrust=CustomRoot " +
+                "задайте существующий файл MailChecker:Imap:CertificateAuthorityPath.")
             .ValidateOnStart();
 
         // Службе параметры нужны напрямую, поэтому регистрируем и сам объект параметров.
@@ -68,6 +82,7 @@ public static class MailCheckerServiceCollectionExtensions
         services.AddNtfyClient(configuration, NtfyClientOptions.DefaultSectionName);
 
         services.TryAddSingleton<SeenStateStore>();
+        services.TryAddSingleton<ImapServerCertificateValidator>();
         services.TryAddSingleton<MailCheckerService>();
         services.AddHostedService(provider => provider.GetRequiredService<MailCheckerService>());
 

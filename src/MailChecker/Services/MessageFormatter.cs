@@ -7,7 +7,13 @@ namespace MailChecker.Services;
 /// <param name="ReceivedAt">Момент получения письма.</param>
 /// <param name="Subject">Тема письма.</param>
 /// <param name="Preview">Краткое содержание письма (текстовый превью).</param>
-public sealed record EmailBrief(string From, DateTimeOffset ReceivedAt, string Subject, string? Preview);
+/// <param name="Folder">Полное имя папки, в которой найдено письмо; <see langword="null"/> — не указывать.</param>
+public sealed record EmailBrief(
+    string From,
+    DateTimeOffset ReceivedAt,
+    string Subject,
+    string? Preview,
+    string? Folder = null);
 
 /// <summary>Формирует тело уведомления в формате Markdown.</summary>
 public static class MessageFormatter
@@ -20,12 +26,18 @@ public static class MessageFormatter
         ArgumentNullException.ThrowIfNull(brief);
 
         var preview = string.IsNullOrWhiteSpace(brief.Preview) ? "—" : brief.Preview;
-        return string.Join(
-            '\n',
-            $"**От:** {brief.From}",
-            $"**Получено:** {brief.ReceivedAt.ToLocalTime():dd.MM.yyyy HH:mm}",
-            $"**Тема:** {brief.Subject}",
-            $"**Краткое содержание:** {preview}");
+        var lines = new List<string> { $"**От:** {brief.From}" };
+
+        if (!string.IsNullOrWhiteSpace(brief.Folder))
+        {
+            lines.Add($"**Папка:** {brief.Folder}");
+        }
+
+        lines.Add($"**Получено:** {brief.ReceivedAt.ToLocalTime():dd.MM.yyyy HH:mm}");
+        lines.Add($"**Тема:** {brief.Subject}");
+        lines.Add($"**Краткое содержание:** {preview}");
+
+        return string.Join('\n', lines);
     }
 
     /// <summary>
