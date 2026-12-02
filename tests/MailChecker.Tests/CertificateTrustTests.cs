@@ -1,10 +1,11 @@
 using System.Globalization;
 using System.Net.Security;
-using System.Security.Cryptography.X509Certificates;
+
 using MailChecker.Composition;
 using MailChecker.Configuration;
 using MailChecker.Services;
 using MailChecker.Tests.Infrastructure;
+
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
