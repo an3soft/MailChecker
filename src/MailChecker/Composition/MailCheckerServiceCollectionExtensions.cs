@@ -1,0 +1,76 @@
+using MailChecker.Configuration;
+using MailChecker.Services;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
+using Ntfy.Client.Configuration;
+using Ntfy.Client.DependencyInjection;
+
+namespace MailChecker.Composition;
+
+/// <summary>
+/// Регистрация всех служб MailChecker в контейнере зависимостей.
+/// </summary>
+/// <remarks>
+/// Тот же метод используется приложением и тестами, поэтому проверяется именно
+/// продакшн-конфигурация контейнера.
+/// </remarks>
+public static class MailCheckerServiceCollectionExtensions
+{
+    /// <summary>
+    /// Добавляет параметры, службу проверки почты и клиент ntfy.
+    /// </summary>
+    /// <param name="services">Коллекция служб.</param>
+    /// <param name="configuration">Конфигурация приложения (<c>appsettings.json</c>).</param>
+    /// <returns>Та же коллекция служб.</returns>
+    public static IServiceCollection AddMailChecker(
+        this IServiceCollection services,
+        IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(configuration);
+
+        // Секции appsettings.json привязываются к строго типизированным параметрам (IOptions).
+        services
+            .AddOptions<MailCheckerOptions>()
+            .Bind(configuration.GetSection(MailCheckerOptions.SectionName))
+            .Validate(
+                options => options.PollInterval > TimeSpan.Zero,
+                "Значение настройки MailChecker:PollInterval должно быть положительным, например '00:01:00'.")
+            .Validate(
+                options => !string.IsNullOrWhiteSpace(options.Imap.Host),
+                "Значение настройки MailChecker:Imap:Host обязательно.")
+            .Validate(
+                options => options.Imap.Port is > 0 and <= 65535,
+                "Значение настройки MailChecker:Imap:Port должно быть в диапазоне 1..65535.")
+            .Validate(
+                options => !string.IsNullOrWhiteSpace(options.Imap.Username),
+                "Значение настройки MailChecker:Imap:Username обязательно.")
+            .ValidateOnStart();
+
+        // Службе параметры нужны напрямую, поэтому регистрируем и сам объект параметров.
+        services.TryAddSingleton(provider =>
+            provider.GetRequiredService<IOptions<MailCheckerOptions>>().Value);
+
+        services
+            .AddOptions<NtfyNotificationOptions>()
+            .Bind(configuration.GetSection(NtfyNotificationOptions.SectionName))
+            .Validate(
+                options => !string.IsNullOrWhiteSpace(options.Topic),
+                "Значение настройки Ntfy:Topic обязательно.")
+            .ValidateOnStart();
+
+        services.TryAddSingleton(provider =>
+            provider.GetRequiredService<IOptions<NtfyNotificationOptions>>().Value);
+
+        // NtfyClient читает BaseUrl, Token и Timeout из той же секции "Ntfy".
+        services.AddNtfyClient(configuration, NtfyClientOptions.DefaultSectionName);
+
+        services.TryAddSingleton<SeenStateStore>();
+        services.TryAddSingleton<MailCheckerService>();
+        services.AddHostedService(provider => provider.GetRequiredService<MailCheckerService>());
+
+        return services;
+    }
+}
