@@ -1,16 +1,13 @@
+using MailChecker.Tests.Infrastructure;
 using System.Globalization;
-
 using MailChecker.Composition;
 using MailChecker.Configuration;
 using MailChecker.Services;
-using MailChecker.Tests.Infrastructure;
-
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-
 using Ntfy.Client.Abstractions;
 using Ntfy.Client.Models;
 
@@ -172,6 +169,39 @@ public class MailCheckerServiceTests
         {
             Assert.Contains("<0.", command);
         }
+    }
+
+    [Theory]
+    [InlineData("windows-1251")]
+    [InlineData("koi8-r")]
+    [InlineData("koi8r")]
+    public async Task Письмо_в_кодовой_странице_декодируется_без_кракозябр(string charset)
+    {
+        await using var imap = new FakeImapServer(
+            28,
+            [
+                new FakeImapMessage(
+                    10,
+                    "Иван",
+                    "ivan@example.com",
+                    "Тема письма",
+                    Now,
+                    "Текст письма.",
+                    Charset: charset)
+            ],
+            supportsPreview: false);
+        await using var ntfy = new FakeNtfyServer();
+        await using var provider = BuildProvider(imap, ntfy);
+
+        await provider.GetRequiredService<MailCheckerService>()
+            .CheckOnceAsync(CancellationToken.None);
+
+        await ntfy.WaitForRequestAsync(0, TimeSpan.FromSeconds(5));
+        var body = ntfy.Requests[0].Body;
+
+        Assert.Contains("**От:** Иван <ivan@example.com>", body);
+        Assert.Contains("**Тема:** Тема письма", body);
+        Assert.Contains("**Краткое содержание:** Текст письма.", body);
     }
 
     [Fact]

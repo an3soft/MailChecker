@@ -1,5 +1,6 @@
 using MailChecker.Configuration;
 using MailChecker.Services;
+using System.Text;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -30,6 +31,12 @@ public static class MailCheckerServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configuration);
+
+        // MimeKit ищет кодовые страницы (windows-1251, koi8-r и другие) через Encoding.GetEncoding,
+        // а .NET по умолчанию их не знает: без провайдера MailKit декодирует такое письмо как Latin-1
+        // и получается «кракозябрами». Регистрация должна быть выполнена до первого обращения MimeKit
+        // к кодировке: найденный код страницы кэшируется, в том числе неудачный результат.
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
 
         // Секции appsettings.json привязываются к строго типизированным параметрам (IOptions).
         services

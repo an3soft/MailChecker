@@ -14,6 +14,10 @@ namespace MailChecker.Tests.Infrastructure;
 /// <param name="Date">Момент получения письма.</param>
 /// <param name="Preview">Краткое содержание письма.</param>
 /// <param name="MessageId">Значение заголовка Message-Id (для проверки дедупликации между папками).</param>
+/// <param name="Charset">
+/// Кодировка темы, имени отправителя и текста письма, которую сервер объявляет в
+/// <c>BODYSTRUCTURE</c> и RFC 2047; по умолчанию <c>utf-8</c>.
+/// </param>
 public sealed record FakeImapMessage(
     uint Uid,
     string FromName,
@@ -21,7 +25,8 @@ public sealed record FakeImapMessage(
     string Subject,
     DateTimeOffset Date,
     string Preview,
-    string? MessageId = null);
+    string? MessageId = null,
+    string Charset = "utf-8");
 
 /// <summary>Папка фейкового IMAP-сервера.</summary>
 /// <param name="Name">Полное имя папки, например <c>INBOX</c> или <c>INBOX/Проекты</c>.</param>
@@ -620,6 +625,7 @@ public sealed class FakeImapServer : IAsyncDisposable
         string items)
     {
         var tokens = new List<string>();
+        var bodyEncoding = Encoding.GetEncoding(message.Charset);
 
         if (Contains(items, "UID"))
         {
@@ -643,15 +649,15 @@ public sealed class FakeImapServer : IAsyncDisposable
 
         if (Contains(items, "RFC822.SIZE"))
         {
-            tokens.Add(string.Create(CultureInfo.InvariantCulture, $"RFC822.SIZE {Encoding.UTF8.GetByteCount(message.Preview)}"));
+            tokens.Add(string.Create(CultureInfo.InvariantCulture, $"RFC822.SIZE {bodyEncoding.GetByteCount(message.Preview)}"));
         }
 
         if (Contains(items, "BODYSTRUCTURE"))
         {
-            var size = Encoding.UTF8.GetByteCount(message.Preview);
+            var size = bodyEncoding.GetByteCount(message.Preview);
             tokens.Add(string.Create(
                 CultureInfo.InvariantCulture,
-                $"BODYSTRUCTURE (\"TEXT\" \"PLAIN\" (\"CHARSET\" \"UTF-8\") NIL NIL \"7BIT\" {size} 1 NIL NIL NIL NIL)"));
+                $"BODYSTRUCTURE (\"TEXT\" \"PLAIN\" (\"CHARSET\" \"{message.Charset.ToUpperInvariant()}\") NIL NIL \"8BIT\" {size} 1 NIL NIL NIL NIL)"));
         }
 
         if (_supportsPreview && Contains(items, "PREVIEW"))
@@ -663,13 +669,14 @@ public sealed class FakeImapServer : IAsyncDisposable
         if (part is not null)
         {
             // Частичное чтение текстовой части: тело вложения не запрашивается, только начало текста.
-            var bytes = Encoding.UTF8.GetBytes(message.Preview);
+            var bytes = bodyEncoding.GetBytes(message.Preview);
             var head = string.Create(
                 CultureInfo.InvariantCulture,
                 $"* {index} FETCH (BODY[{part}]<0> {{{bytes.Length}}}\r\n");
 
             await writer.WriteAsync(head);
-            await writer.WriteAsync(message.Preview);
+            await writer.FlushAsync();
+            await writer.BaseStream.WriteAsync(bytes);
             await writer.WriteAsync(")\r\n");
             await writer.FlushAsync();
             return;
@@ -699,9 +706,9 @@ public sealed class FakeImapServer : IAsyncDisposable
 
     private static string FormatEnvelope(FakeImapMessage message)
     {
-        var address = FormatAddress(message.FromName, message.FromAddress);
+        var address = FormatAddress(message.FromName, message.FromAddress, message.Charset);
         var recipient = FormatAddress("User", "user@example.com");
-        var subject = string.IsNullOrEmpty(message.Subject) ? "NIL" : EncodeHeaderValue(message.Subject);
+        var subject = string.IsNullOrEmpty(message.Subject) ? "NIL" : EncodeHeaderValue(message.Subject, message.Charset);
         var date = message.Date.ToString("ddd, d MMM yyyy HH:mm:ss zzz", CultureInfo.InvariantCulture);
         var messageId = message.MessageId ?? $"<msg{message.Uid}@example.com>";
 
@@ -710,12 +717,12 @@ public sealed class FakeImapServer : IAsyncDisposable
             $"({Quote(date)} {subject} ({address}) ({address}) ({address}) ({recipient}) NIL NIL NIL {Quote(messageId)})");
     }
 
-    private static string FormatAddress(string name, string address)
+    private static string FormatAddress(string name, string address, string charset = "utf-8")
     {
         var at = address.IndexOf('@');
         var mailbox = at < 0 ? address : address[..at];
         var host = at < 0 ? "example.com" : address[(at + 1)..];
-        var encodedName = string.IsNullOrEmpty(name) ? "NIL" : EncodeHeaderValue(name);
+        var encodedName = string.IsNullOrEmpty(name) ? "NIL" : EncodeHeaderValue(name, charset);
 
         return string.Create(
             CultureInfo.InvariantCulture,
@@ -732,14 +739,15 @@ public sealed class FakeImapServer : IAsyncDisposable
     }
 
     /// <summary>Кодирует не-ASCII значение как RFC 2047 encoded-word, как это делают реальные серверы.</summary>
-    private static string EncodeHeaderValue(string value)
+    private static string EncodeHeaderValue(string value, string charset)
     {
         if (value.All(character => character < 128))
         {
             return Quote(value);
         }
 
-        return Quote("=?utf-8?B?" + Convert.ToBase64String(Encoding.UTF8.GetBytes(value)) + "?=");
+        var encoding = Encoding.GetEncoding(charset);
+        return Quote($"=?{charset}?B?{Convert.ToBase64String(encoding.GetBytes(value))}?=");
     }
 
     private static string Quote(string value) =>
